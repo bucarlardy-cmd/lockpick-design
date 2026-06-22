@@ -1,0 +1,1192 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>簧片锁开锁玩法设计</title>
+<style>
+  :root {
+    --bg: #1a1a1e;
+    --surface: #242429;
+    --border: #33333d;
+    --text: #d4d4d8;
+    --text-muted: #8b8b96;
+    --accent: #c9a96e;
+    --red: #e05555;
+    --green: #5fa878;
+    --blue: #5b8db8;
+    --yellow: #d4a843;
+    --orange: #d4783b;
+    --radius: 8px;
+    --font: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+    --mono: 'SF Mono', 'Cascadia Code', 'Consolas', monospace;
+  }
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:var(--font);line-height:1.8;padding:40px 0 120px}
+  .container{max-width:860px;margin:0 auto;padding:0 24px}
+  h1{font-size:2rem;color:#fff;border-bottom:2px solid var(--accent);padding-bottom:16px;margin-bottom:8px}
+  h2{font-size:1.4rem;color:#eee;margin:48px 0 20px;padding-left:12px;border-left:3px solid var(--accent)}
+  h3{font-size:1.15rem;color:#ddd;margin:32px 0 14px}
+  h4{font-size:1rem;color:#ccc;margin:24px 0 10px}
+  p{margin:12px 0}
+  blockquote{background:var(--surface);border-left:3px solid var(--accent);padding:12px 16px;margin:16px 0;color:var(--text-muted);font-size:.92rem;border-radius:0 var(--radius) var(--radius) 0}
+  strong{color:#eee}
+  ul,ol{padding-left:24px;margin:12px 0}
+  li{margin:6px 0}
+  hr{border:none;border-top:1px solid var(--border);margin:40px 0}
+  table{width:100%;border-collapse:collapse;margin:16px 0;font-size:.92rem}
+  thead th{background:var(--surface);color:#ddd;font-weight:600;padding:10px 14px;text-align:left;border-bottom:2px solid var(--border)}
+  tbody td{padding:8px 14px;border-bottom:1px solid var(--border)}
+  tbody tr:hover{background:rgba(255,255,255,.02)}
+  code{font-family:var(--mono);background:var(--surface);padding:2px 6px;border-radius:4px;font-size:.88rem;color:var(--accent)}
+  pre{background:var(--surface);padding:16px;border-radius:var(--radius);overflow-x:auto;margin:16px 0;font-size:.85rem;line-height:1.6}
+  pre code{background:none;padding:0;color:var(--text)}
+  .demo-wrap{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);margin:24px 0;padding:20px;text-align:center}
+  .demo-wrap h4{text-align:left;margin-top:0;color:var(--accent)}
+  .demo-wrap canvas{display:block;margin:12px auto;border-radius:6px;cursor:pointer;max-width:100%;touch-action:none}
+  .demo-hint{font-size:.82rem;color:var(--text-muted);margin-top:8px}
+  .demo-hint kbd{background:var(--border);padding:1px 6px;border-radius:3px;font-family:var(--mono);color:#ddd;border:1px solid #555}
+  .tag{display:inline-block;font-size:.78rem;padding:2px 8px;border-radius:4px;margin-right:4px}
+  .tag-design{background:rgba(201,169,110,.15);color:var(--accent)}
+  .tag-tech{background:rgba(91,141,184,.15);color:var(--blue)}
+  .flow-steps{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin:20px 0}
+  .flow-step{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px 18px;min-width:120px;text-align:center}
+  .flow-step .num{font-size:1.6rem;font-weight:700;color:var(--accent)}
+  .flow-step .label{font-size:.85rem;color:var(--text-muted);margin-top:4px}
+  .flow-arrow{display:flex;align-items:center;font-size:1.4rem;color:var(--text-muted)}
+  .color-bar{display:flex;height:24px;border-radius:4px;overflow:hidden;margin:12px 0}
+  .color-bar span{flex:1}
+  .card-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin:16px 0}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px}
+  .card h4{margin:0 0 8px;color:var(--accent)}
+  .card p{font-size:.9rem;color:var(--text-muted);margin:0}
+  @media(max-width:640px){
+    .container{padding:0 16px}
+    h1{font-size:1.5rem}
+    table{font-size:.8rem}
+
+    .flow-steps{flex-direction:column;align-items:center}
+    .flow-arrow{transform:rotate(90deg)}
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+<h1>簧片锁开锁玩法设计</h1>
+
+<!-- ============================ 一、核心定义 ============================ -->
+<h2>一、核心定义</h2>
+
+<p>簧片锁开锁玩法是<strong>使用一对镊子状铁丝，通过间接信号判断锁内不可见状态，分两个阶段夹住并压平簧片以解锁的 minigame</strong>。它不是 KCD2 式的单钩旋转追点——核心操作物是一对镊子，核心反馈不是视觉直给而是频谱线间接翻译。</p>
+
+<p><strong>前提约束：</strong></p>
+<ul>
+  <li>机制基于北宋簧片障板锁的真实结构，不做弹子锁式的魔改</li>
+  <li>操作需要练习才能掌握——看懂原理不等于能操作</li>
+  <li>锁内结构对玩家完全不可见，仅通过频谱线间接判断</li>
+</ul>
+
+<blockquote>时代背景（北宋）与锁具历史见《北宋锁具历史调研》，与 KCD2 的对比见《KCD2开锁玩法vs历史对比》。</blockquote>
+
+<!-- ============================ 二、核心机制 ============================ -->
+<h2>二、核心机制</h2>
+
+<h3>2.1 锁的结构（不可见）</h3>
+
+<p>锁体内含 1–3 片簧片，簧片两侧有可供镊子夹入的凹槽（合理空间）。锁栓贯穿簧片，只有将簧片压入合理空间才能抽出锁栓。下方示意图展示结构（开锁时这些内容对玩家完全不可见）：</p>
+
+<div class="demo-wrap">
+  <h4>🔒 锁体内部结构（剖面示意）</h4>
+  <canvas id="lockStructure" width="720" height="320"></canvas>
+  <p class="demo-hint">← 簧片在锁体深处，镊子需从钥匙孔伸入夹住簧片再压平 →</p>
+</div>
+
+<p><strong>关键参数（每次开锁时随机生成）：</strong></p>
+
+<table>
+  <thead><tr><th>参数</th><th>含义</th><th>范围</th></tr></thead>
+  <tbody>
+    <tr><td>簧片数量</td><td>需要处理的簧片数量</td><td>1–3片（进阶可更多）</td></tr>
+    <tr><td>合理空间大小</td><td>簧片两侧可供镊子夹入的间隙宽度</td><td>宽 ↔ 窄</td></tr>
+    <tr><td>基础阻力抗拒概率</td><td>阶段二推进时遭遇阻碍的基准概率</td><td>低 ↔ 高</td></tr>
+  </tbody>
+</table>
+
+<h3>2.2 工具</h3>
+<p>一对前端弯折 <strong>90°</strong> 的铁丝，像镊子一样从锁孔伸入。</p>
+
+<h3>2.3 开锁原理（两步）</h3>
+<div class="card-grid">
+  <div class="card">
+    <h4>步骤 1：夹住簧片</h4>
+    <p>镊子伸入 → 上下移动 → 找到簧片位置 → 夹紧</p>
+  </div>
+  <div class="card">
+    <h4>步骤 2：压平簧片</h4>
+    <p>夹住后 → 向前推进 → 簧片逐渐被压平 → 脱离锁体内壁 → 锁栓可抽出</p>
+  </div>
+</div>
+
+<!-- ============================ 三、操作流程 ============================ -->
+<h2>三、操作流程</h2>
+
+<h3>阶段一：夹住簧片</h3>
+
+<table>
+  <thead><tr><th>项目</th><th>内容</th></tr></thead>
+  <tbody>
+    <tr><td><strong>镜头</strong></td><td>对准锁孔一侧</td></tr>
+    <tr><td><strong>操作维度</strong></td><td>二维平面（上下 + 左右微调）</td></tr>
+    <tr><td><strong>玩家操作</strong></td><td>鼠标控制镊子在平面上的位置</td></tr>
+    <tr><td><strong>确认操作</strong></td><td>按 <kbd>A 键</kbd> 夹紧镊子</td></tr>
+    <tr><td><strong>成功条件</strong></td><td>镊子正确夹住簧片（位置合适、两侧受力均匀）</td></tr>
+  </tbody>
+</table>
+
+<!-- DEMO 1: Stage 1 -->
+<div class="demo-wrap">
+  <h4>🎮 交互演示：阶段一 — 寻找并夹住簧片</h4>
+  <canvas id="stage1" width="720" height="420"></canvas>
+  <p class="demo-hint">
+    🖱️ <strong>移动鼠标</strong> 控制镊子在锁孔内的位置 &nbsp;|&nbsp;
+    镊子双臂本身就是频谱线：<span style="color:#5b8db8">波动越剧烈 = 离簧片越远</span>，<span style="color:#5fa878">越平直 = 越接近</span><br>
+    靠近簧片后按 <kbd>A</kbd> 或 <kbd>空格</kbd>（或点击）夹紧 &nbsp;|&nbsp;
+    <button onclick="resetStage1()" style="background:var(--border);color:#ddd;border:1px solid #555;padding:4px 12px;border-radius:4px;cursor:pointer;font-family:var(--font)">🔄 重新随机簧片位置</button>
+  </p>
+</div>
+
+<h3>阶段二：压平簧片</h3>
+
+<table>
+  <thead><tr><th>项目</th><th>内容</th></tr></thead>
+  <tbody>
+    <tr><td><strong>镜头</strong></td><td>横过来对准锁身正侧面</td></tr>
+    <tr><td><strong>操作维度</strong></td><td>一维（向前推进）</td></tr>
+    <tr><td><strong>玩家操作</strong></td><td>按住 <kbd>A 键</kbd> 夹紧的同时，按提示方向 <strong>推鼠标</strong></td></tr>
+    <tr><td><strong>成功条件</strong></td><td>簧片被完全压平，锁栓可退出</td></tr>
+    <tr><td><strong>频谱线</strong></td><td>此阶段两条铁丝在深度轴上重叠，画面中显示为 <strong>一条线</strong>，仅靠颜色反映整体受力</td></tr>
+  </tbody>
+</table>
+
+<!-- DEMO 2: Stage 2 -->
+<div class="demo-wrap">
+  <h4>🎮 交互演示：阶段二 — 压平簧片（含阻力抗拒）</h4>
+  <canvas id="stage2" width="720" height="350"></canvas>
+  <p class="demo-hint">
+    🖱️ <strong>按住鼠标向右拖拽</strong> 推进镊子 &nbsp;|&nbsp;
+    遭遇阻力时 <strong>向左拖拽倒车</strong> 释放压力 &nbsp;|&nbsp;
+    频谱线 <span style="color:#5fa878">绿→黄</span> <span style="color:#d4783b">→橙</span> <span style="color:#e05555">→红</span> = 受力加重<br>
+    弓弦弯曲度 = 受力程度 &nbsp;|&nbsp; 红色锐角弯折 = 即将断裂 &nbsp;|&nbsp;
+    <button onclick="resetStage2()" style="background:var(--border);color:#ddd;border:1px solid #555;padding:4px 12px;border-radius:4px;cursor:pointer;font-family:var(--font)">🔄 重新开始</button>
+  </p>
+</div>
+
+<!-- ============================ 四、反馈系统 ============================ -->
+<h2>四、反馈系统：频谱线</h2>
+
+<h3>4.1 为什么用频谱线</h3>
+<p>锁内结构对玩家 <strong>完全不可见</strong>（画面中锁身轮廓内全黑）。玩家需要通过间接信号判断镊子在锁内的状态。我们选择 <strong>频谱线</strong> 作为核心反馈载体。</p>
+
+<p><strong>频谱线的优势：</strong></p>
+<ul>
+  <li>与声音/振动的隐喻一致（锁内簧片的张力 → 线的振幅）</li>
+  <li>无需 UI 数字，直觉可读</li>
+  <li>抖动本身就是"不确定性"的可视化</li>
+</ul>
+
+<h3>4.2 频谱线：阶段一两条，阶段二一条</h3>
+
+<p><strong>阶段一（锁孔正面视角）—— 两条线：</strong>画面中镊子用两条抖动的频谱线表示，分别对应镊子的左右两臂。通过对比两条线的形态和颜色，判断是否夹偏。</p>
+
+<p><strong>阶段二（锁身正侧视角）—— 一条线：</strong>镜头横过来后，两根铁丝在深度轴上重叠，画面中合并为一条线。阶段二不再表达左右夹偏（这件事在阶段一结束时已确定），只通过这一条线的颜色来反映镊子的整体受力状态。</p>
+
+<h3>4.3 频谱线传达的信息</h3>
+
+<table>
+  <thead><tr><th>阶段</th><th>信息</th><th>频谱线表现</th><th>玩家解读</th></tr></thead>
+  <tbody>
+    <tr><td>一</td><td>离簧片还远</td><td>两条线波峰尖锐、振幅大、抖动剧烈</td><td>"还没找到，继续移动"</td></tr>
+    <tr><td>一</td><td>接近簧片</td><td>波峰逐渐变平、振幅减小</td><td>"快到了，减速微调"</td></tr>
+    <tr><td>一</td><td>夹住簧片（理想位置）</td><td>两条线同时近乎平直、振幅极小</td><td>"夹住了！进入阶段二"</td></tr>
+    <tr><td>一</td><td>夹偏了（一侧受力大）</td><td>两条线形态/颜色不一致</td><td>"位置不对，松开重夹"</td></tr>
+    <tr><td>二</td><td>正常推进中</td><td>单线平滑稳定，颜色渐从绿→黄→橙</td><td>"推得不错"</td></tr>
+    <tr><td>二</td><td>遇到阻力抗拒</td><td>单线猛然抖动变红</td><td>"卡住了！倒车！"</td></tr>
+    <tr><td>二</td><td>即将压平</td><td>单线微颤，颜色橙</td><td>"快了……"</td></tr>
+  </tbody>
+</table>
+
+<h3>4.4 频谱线的颜色</h3>
+
+<p>颜色代表镊子的 <strong>受力状态</strong>：</p>
+
+<div class="color-bar">
+  <span style="background:#4a90c4">🔵 蓝·无力</span>
+  <span style="background:#5fa878">🟢 绿·轻触</span>
+  <span style="background:#d4a843">🟡 黄·夹住</span>
+  <span style="background:#d4783b">🟠 橙·高受力</span>
+  <span style="background:#c94040">🔴 红·极限</span>
+</div>
+
+<table>
+  <thead><tr><th>颜色</th><th>含义</th></tr></thead>
+  <tbody>
+    <tr><td>🔵 蓝</td><td>几乎不吃力（还没碰到簧片，或位置差很远）</td></tr>
+    <tr><td>🟢 绿</td><td>轻微受力（正在接触簧片）</td></tr>
+    <tr><td>🟡 黄</td><td>中等受力（夹住了，正在推压）</td></tr>
+    <tr><td>🟠 橙</td><td>高受力（阻力很大，接近极限）</td></tr>
+    <tr><td>🔴 红</td><td>极限受力（即将断裂，危险！）</td></tr>
+  </tbody>
+</table>
+
+<p>颜色在阶段一中 <strong>两条线独立计算</strong>——两侧受力不均会直观表现为颜色不同。阶段二中仅一条线，颜色反映整体受力。</p>
+
+<h3>4.5 弓弦隐喻</h3>
+
+<table>
+  <thead><tr><th>状态</th><th>弓弦形态</th><th>颜色</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>正常推进</td><td>柔和弧形弯曲</td><td>🟢→🟡→🟠</td><td>推得越多弧度越大</td></tr>
+    <tr><td>阻力抗拒触发</td><td>骤然锐角弯折 + 剧烈抖动</td><td>🔴</td><td>再推就要断了</td></tr>
+    <tr><td>倒车</td><td>弧度逐渐回退舒展</td><td>🔴→🟠→🟡</td><td>张力释放中</td></tr>
+    <tr><td>压平完成</td><td>瞬间恢复笔直</td><td>🔵</td><td>张力归零</td></tr>
+    <tr><td>镊子断裂</td><td>从弯折最深处崩断</td><td>—</td><td>弓弦崩断</td></tr>
+  </tbody>
+</table>
+
+<p><strong>弓弦隐喻的设计逻辑：</strong></p>
+<ul>
+  <li>玩家推鼠标 = 拉弓。推得越多，弓弦拉得越满，簧片压得越深</li>
+  <li>弓弦弯曲的弧度直接对应镊子的吃力值。弧度柔和 = 安全，弧度锐利 = 危险</li>
+  <li>阻力抗拒触发时弓弦骤然弯折——直观的"再拉就要断了"信号</li>
+  <li>倒车 = 松弓弦，弓弦弧度回退，张力释放</li>
+  <li>断裂 = 弓弦崩断，从弯曲最大处断开</li>
+</ul>
+
+<p>弓弦弯曲与频谱线颜色是 <strong>同一个物理量的两种表达</strong>：弯曲度 = 视觉形态，颜色 = 视觉色彩。两者同步变化，互为冗余。</p>
+
+<!-- ============================ 五、操作技巧 ============================ -->
+<h2>五、操作技巧与玩家技能曲线</h2>
+
+<h3>5.1 新手到精通的成长路径</h3>
+
+<table>
+  <thead><tr><th>阶段</th><th>玩家状态</th><th>操作特征</th></tr></thead>
+  <tbody>
+    <tr><td>初学</td><td>看不懂频谱线</td><td>乱晃鼠标，频繁断镊子</td></tr>
+    <tr><td>入门</td><td>能根据波峰平陡判断距离</td><td>粗放移动，偶尔夹住</td></tr>
+    <tr><td>熟练</td><td>能根据双线形态判断夹偏</td><td>微调位置后再夹</td></tr>
+    <tr><td>精通</td><td>能预判阻力抗拒并提前减速</td><td>平滑推进，几乎不断镊子</td></tr>
+    <tr><td>大师</td><td>对频谱线"听声辨位"</td><td>一次夹住、一次压平、零失误</td></tr>
+  </tbody>
+</table>
+
+<h3>5.2 玩家需要掌握的技巧</h3>
+<ol>
+  <li><strong>读线</strong>：从频谱线的振幅、频率、颜色推断锁内状态</li>
+  <li><strong>微调</strong>：阶段一中在接近簧片后减速，用小幅度移动精确对准</li>
+  <li><strong>两侧平衡</strong>：观察两条线是否对称，判断是否夹偏</li>
+  <li><strong>应对阻力</strong>：阶段二中识别阻力抗拒信号（频谱线突然跳红），立即 <strong>反向倒车</strong>（鼠标后拉），而非停住不动。倒车让吃力值下降，危机解除后重新推进</li>
+  <li><strong>心态</strong>：急 = 断镊子 = 重来。慢 = 稳 = 成功</li>
+</ol>
+
+<!-- ============================ 六、难度设计 ============================ -->
+<h2>六、难度设计</h2>
+
+<h3>6.1 难度等级</h3>
+
+<table>
+  <thead><tr><th>等级</th><th>簧片数</th><th>合理空间</th><th>基础阻力抗拒概率</th><th>典型锁具</th></tr></thead>
+  <tbody>
+    <tr><td>简单</td><td>1片</td><td>宽</td><td>低（约5%）</td><td>百姓家普通铜锁</td></tr>
+    <tr><td>中等</td><td>1–2片</td><td>中</td><td>中（约15%）</td><td>店铺/仓库铜锁</td></tr>
+    <tr><td>困难</td><td>2片</td><td>窄</td><td>高（约30%）</td><td>官府/钱庄铁锁</td></tr>
+    <tr><td>极难</td><td>2–3片</td><td>极窄</td><td>极高（约50%）</td><td>宫廷/军用鎏金锁</td></tr>
+  </tbody>
+</table>
+
+<h3>6.2 难度参数详解</h3>
+<ul>
+  <li><strong>簧片数量</strong>：每片簧片需要单独夹一次。多片 = 阶段一需重复多轮 = 总耗时更长 = 翻车机会更多</li>
+  <li><strong>合理空间大小</strong>：簧片两侧可供镊子夹入的间隙宽度。空间越窄 → 容错越小 → 阶段一更难对准。玩家开锁技能可扩大容错窗口来对抗</li>
+  <li><strong>基础阻力抗拒概率</strong>：阶段二推进时触发阻力抗拒的基准概率。玩家开锁技能可折减此概率。触发后应对方式见第七节</li>
+</ul>
+
+<!-- ============================ 七、挑战点 ============================ -->
+<h2>七、挑战点：阻力抗拒</h2>
+
+<h3>7.1 设计意图</h3>
+<p>如果阶段二只是"夹住→推到底"没有任何阻碍，操作过于单调。引入 <strong>随机阻力抗拒</strong> 让每次开锁过程都不同，即使同一把锁也并非完全可预测。</p>
+
+<h3>7.2 阻力抗拒：一个突发事件</h3>
+<p>阻力抗拒不是持续存在的状态，而是一个 <strong>随机触发的突发事件</strong>。触发前一切正常推进；触发瞬间，玩家进入一个"危机状态"，必须做出正确的应对。</p>
+
+<table>
+  <thead><tr><th>时机</th><th>状态描述</th></tr></thead>
+  <tbody>
+    <tr><td><strong>触发前</strong></td><td>频谱线平稳，颜色按绿→黄→橙渐近。玩家按住A键持续向前推鼠标。镊子正常压平簧片，吃力值处于安全区</td></tr>
+    <tr><td><strong>触发瞬间</strong></td><td>频谱线突然剧烈抖动，颜色跳红。簧片"卡住了"——镊子无法继续推进。吃力值开始自动累积</td></tr>
+  </tbody>
+</table>
+
+<p><strong>危机状态内的三条路：</strong></p>
+
+<table>
+  <thead><tr><th>选择</th><th>结果</th></tr></thead>
+  <tbody>
+    <tr><td>① 继续推鼠标</td><td>吃力快速增加 → 超阈值 → <strong>断裂</strong></td></tr>
+    <tr><td>② 鼠标停住不动</td><td>吃力缓慢增加 → 超阈值 → <strong>断裂</strong></td></tr>
+    <tr><td>③ 鼠标反向倒车 ✅</td><td>吃力值下降 → <strong>脱离危机</strong></td></tr>
+  </tbody>
+</table>
+
+<p><strong>为什么停住也不行？</strong>簧片卡住后仍然在向镊子施压。即使玩家不再向前推，簧片的反作用力也会让镊子的吃力值持续累积。只有主动倒车——让镊子后退一点，给簧片和锁体内壁之间重新留出空隙——才能释放压力。</p>
+
+<h3>7.3 触发概率的影响因素</h3>
+
+<table>
+  <thead><tr><th>因素</th><th>关系</th></tr></thead>
+  <tbody>
+    <tr><td>阶段一中夹住簧片的位置偏差</td><td>偏差越大 → 概率越高（超出容错窗口后额外加罚值）</td></tr>
+    <tr><td>阶段二中鼠标推进方向与提示方向的偏差</td><td>偏差越大 → 概率越高</td></tr>
+    <tr><td>锁的基础阻力抗拒概率</td><td>越高 → 基础概率越高</td></tr>
+    <tr><td>玩家开锁技能折减</td><td>技能越高 → 基础概率被折减越多（详见第八节）</td></tr>
+  </tbody>
+</table>
+
+<!-- ============================ 八、数值成长 ============================ -->
+<h2>八、数值成长：开锁技能</h2>
+
+<h3>8.1 对抗模型：折减型</h3>
+
+<pre><code>实际阻力概率 = 基础阻力抗拒概率 × (1 - 技能折减%)
+实际容错窗口 = 合理空间 × (1 + 技能加成%)</code></pre>
+
+<p>技能越高 → 阻力越少、窗口越宽，但 <strong>永远不为零</strong>。即使满级开锁技能，面对高难度锁也仍有少量翻车风险。</p>
+
+<h3>8.2 技能影响的两个维度</h3>
+
+<table>
+  <thead><tr><th>维度</th><th>影响机制</th><th>生效阶段</th></tr></thead>
+  <tbody>
+    <tr><td><strong>容错窗口扩大</strong></td><td>允许镊子夹住簧片的位置偏差稍大一点</td><td>阶段一</td></tr>
+    <tr><td><strong>阻力抗拒概率折减</strong></td><td>降低阶段二推进中触发阻力抗拒的概率</td><td>阶段二</td></tr>
+  </tbody>
+</table>
+
+<p>两个维度的效果最终 <strong>收口一致</strong>：都降低阶段二阻力抗拒的发生概率。</p>
+
+<h3>8.3 技能数值梯度</h3>
+
+<table>
+  <thead><tr><th>技能等级</th><th>容错加成</th><th>阻力折减</th><th>玩家感知</th></tr></thead>
+  <tbody>
+    <tr><td>1（初始）</td><td>0%</td><td>0%</td><td>每把锁都是硬仗，手抖就断</td></tr>
+    <tr><td>2–3</td><td>+5%/+10%</td><td>-8%/-15%</td><td>简单锁开始变顺手</td></tr>
+    <tr><td>4–5</td><td>+15%/+20%</td><td>-22%/-30%</td><td>中等锁也不太慌了</td></tr>
+    <tr><td>6–7</td><td>+25%/+30%</td><td>-35%/-40%</td><td>大部分锁对付自如</td></tr>
+    <tr><td>8–9</td><td>+35%/+40%</td><td>-45%/-50%</td><td>只有极难锁有挑战性</td></tr>
+    <tr><td>10（满级）</td><td>+50%</td><td>-60%</td><td>极难锁仍有翻车可能，但不常见</td></tr>
+  </tbody>
+</table>
+
+<h3>8.4 技能成长：用进废退</h3>
+
+<table>
+  <thead><tr><th>行为</th><th>经验</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>开锁成功</td><td>+基础经验 × 锁难度系数</td><td>主力成长来源</td></tr>
+    <tr><td>开锁失败（镊子断裂）</td><td>+基础经验 × 0.3</td><td>失败也涨一点，鼓励尝试</td></tr>
+    <tr><td>连续开同一把锁</td><td>经验递减（每次 -50%）</td><td>防止刷新手锁刷满级</td></tr>
+  </tbody>
+</table>
+
+<p>升级条件：累计经验达到阈值，技能自动升级，不需要手动加点。</p>
+
+<h3>8.5 技能与频谱线的关系（待讨论）</h3>
+<ul>
+  <li><strong>方案 A（不影响）</strong>：频谱线始终客观反映物理状态，技能只影响数值对抗。纯靠玩家读线能力。<strong>默认推荐此方案</strong></li>
+  <li><strong>方案 B（影响）</strong>：技能高 → 频谱线抖动幅度减小，波峰平陡更易分辨。可作为特定天赋效果</li>
+</ul>
+
+<h3>8.6 参数流向总览</h3>
+
+<pre><code>锁的固定参数：
+  ├── 簧片数量           → 阶段一操作轮数
+  ├── 合理空间大小        → 阶段一容错窗口基准
+  └── 基础阻力抗拒概率     → 阶段二阻碍基准概率
+
+开锁技能：
+  ├── 容错加成%           → 扩大容错窗口
+  └── 阻力折减%           → 降低阻力概率
+
+玩家操作质量：
+  ├── 夹簧片偏差程度       → 偏差大于容错窗口 → 额外罚值
+  └── 推进方向偏差         → 偏差越大 → 额外罚值
+
+最终阻力概率 = (基础概率 × (1 - 折减%)) + 操作罚值</code></pre>
+
+<!-- ============================ 九、交互流程 ============================ -->
+<h2>九、交互流程总览</h2>
+
+<div class="flow-steps">
+  <div class="flow-step"><div class="num">①</div><div class="label">阶段一<br>夹簧片</div></div>
+  <div class="flow-arrow">→</div>
+  <div class="flow-step"><div class="num">②</div><div class="label">夹住了？<br>否→重调位置</div></div>
+  <div class="flow-arrow">→</div>
+  <div class="flow-step"><div class="num">③</div><div class="label">阶段二<br>压平簧片</div></div>
+  <div class="flow-arrow">→</div>
+  <div class="flow-step" style="border-color:var(--red)"><div class="num" style="color:var(--red)">⚠</div><div class="label">阻力抗拒？<br>倒车→解除</div></div>
+  <div class="flow-arrow">→</div>
+  <div class="flow-step"><div class="num">④</div><div class="label">压平了？<br>成功 / 重试</div></div>
+</div>
+
+<!-- ============================ 十、视听表现 ============================ -->
+<h2>十、视听表现设计</h2>
+
+<h3>10.1 整体视觉风格</h3>
+<ul>
+  <li><strong>极简</strong>：去除一切非必要的 UI 装饰。玩家看到的只有锁的轮廓、两条频谱线、以及必要的状态提示</li>
+  <li><strong>诚实</strong>：频谱线是物理状态的"翻译器"，不是游戏化的抽象符号。线怎么抖、什么颜色，都有对应的物理原因</li>
+  <li><strong>北宋质感</strong>：锁身轮廓根据锁的类型匹配不同造型，金属色泽符合铜/铁/鎏金材质</li>
+</ul>
+
+<h3>10.2 频谱线的常态表现</h3>
+
+<table>
+  <thead><tr><th>属性</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>线数</td><td>阶段一：两条（左右臂独立）/ 阶段二：一条（深度重叠合并）</td></tr>
+    <tr><td>形态</td><td>连续波状曲线，实时渲染</td></tr>
+    <tr><td>振幅</td><td>反映与簧片的距离（远=大振幅，近=小振幅）</td></tr>
+    <tr><td>频率</td><td>反映镊子的稳定度（手抖 = 高频微颤）</td></tr>
+    <tr><td>颜色</td><td>反映受力状态，蓝→绿→黄→橙→红 连续渐变</td></tr>
+  </tbody>
+</table>
+
+<h3>10.3 阶段一：视听反馈</h3>
+
+<table>
+  <thead><tr><th>状态</th><th>频谱线表现</th><th>画面辅助</th><th>音效</th></tr></thead>
+  <tbody>
+    <tr><td>镊子刚伸入</td><td>振幅大、频率紊乱、蓝色</td><td>无</td><td>细微金属摩擦声（音量跟随速度）</td></tr>
+    <tr><td>逐渐接近簧片</td><td>振幅渐小、波形趋于规则</td><td>无（全靠读线）</td><td>—</td></tr>
+    <tr><td>触及簧片一角</td><td>单侧线变绿/黄，波形短促跳动</td><td>无</td><td>短促"叮"（金属轻触）</td></tr>
+    <tr><td>夹住簧片（完美）</td><td>两条线趋于平直，均匀绿色</td><td>锁孔边缘微光一闪</td><td>沉稳"咔"（金属咬合）</td></tr>
+    <tr><td>夹住但偏了</td><td>两条线形态/颜色不一致</td><td>无</td><td>摩擦声干涩刺耳</td></tr>
+  </tbody>
+</table>
+
+<h3>10.4 阶段二：弓弦弯曲与进度条</h3>
+
+<table>
+  <thead><tr><th>状态</th><th>弓弦形态</th><th>颜色</th><th>画面辅助</th><th>音效</th></tr></thead>
+  <tbody>
+    <tr><td>推进开始</td><td>笔直→微微弓起</td><td>蓝→绿</td><td>进度条开始亮起</td><td>细微金属滑动声</td></tr>
+    <tr><td>正常推进</td><td>柔和弧形弯曲</td><td>绿→黄→橙</td><td>进度条持续推进</td><td>低频张力嗡鸣渐升</td></tr>
+    <tr><td>即将压平</td><td>弧度较深，线微微颤抖</td><td>橙</td><td>进度条接近全亮</td><td>嗡鸣声升至最高</td></tr>
+    <tr><td><strong>阻力抗拒触发</strong></td><td>骤然锐角弯折，剧烈抖动</td><td><strong>红</strong></td><td>进度条冻住 + 暗红晕影</td><td>尖锐刮擦"嘎——！"</td></tr>
+    <tr><td>倒车</td><td>弧度回退，线重新舒展</td><td>红→橙→黄</td><td>晕影退去</td><td>嘎吱声音高下降</td></tr>
+    <tr><td>压平完成</td><td>瞬间恢复笔直</td><td>蓝</td><td>进度条全金 + 锁梁弹开</td><td>咔哒→弓弦弹直→完成和弦</td></tr>
+  </tbody>
+</table>
+
+<h3>10.5 阻力抗拒事件的视听表现</h3>
+
+<table>
+  <thead><tr><th>时机</th><th>视觉</th><th>音频</th></tr></thead>
+  <tbody>
+    <tr><td>触发瞬间</td><td>频谱线骤然锐角弯折+跳红；进度条冻住；画面边缘暗红晕影</td><td>尖锐金属刮擦"嘎——！"（高频短促）</td></tr>
+    <tr><td>危机持续</td><td>线保持红+锐角+不规则剧烈抖动；晕影向内扩散（推=加速扩散，停=慢速扩散）</td><td>持续嘎吱声，音高缓慢上升</td></tr>
+    <tr><td>倒车操作</td><td>弯折回退舒展，红→橙→黄降级；晕影向外退去</td><td>音高下降</td></tr>
+    <tr><td>危机解除</td><td>晕影消失，线恢复柔和弧形，颜色回橙；手柄轻震动0.1s</td><td>沉闷"咚"（低频回弹）</td></tr>
+  </tbody>
+</table>
+
+<h3>10.6 镊子断裂事件</h3>
+
+<table>
+  <thead><tr><th>时机</th><th>视觉</th><th>音频</th></tr></thead>
+  <tbody>
+    <tr><td>断裂瞬间</td><td>线从弯折最深处崩断+白光→断线两端弹开飘散；进度条全暗；画面短暂黑白化0.3s</td><td>清脆"嘣"（弦断）+ 0.5s余震颤音</td></tr>
+    <tr><td>断裂后</td><td>显示"按A重试"；镊子数量-1动画闪烁</td><td>最后一把镊子额外+低频"嗡——"</td></tr>
+  </tbody>
+</table>
+
+<h3>10.7 开锁成功事件</h3>
+
+<table>
+  <thead><tr><th>阶段</th><th>视觉</th><th>音频</th></tr></thead>
+  <tbody>
+    <tr><td>0.0s 压平瞬间</td><td>线瞬间弹回笔直+骤变蓝色；进度条全金</td><td>"咔哒"（锁舌滑出）</td></tr>
+    <tr><td>0.0–0.5s 锁栓退出</td><td>锁梁弹开/滑出动画0.4–0.5s；锁内全黑短暂透明→露出簧片剪影→恢复全黑</td><td>"锵"（金属弹簧释放）</td></tr>
+    <tr><td>0.5–1.0s 完成确认</td><td>锁身金/铜色柔光0.5s；+XX经验浮动显示；过渡回正常视角</td><td>三音小和弦（C-E-G），干净利落</td></tr>
+  </tbody>
+</table>
+
+<h3>10.8 音效设计汇总</h3>
+
+<table>
+  <thead><tr><th>事件类型</th><th>音效</th><th>特点</th></tr></thead>
+  <tbody>
+    <tr><td>镊子移动（空移）</td><td>细微金属摩擦声</td><td>音量跟随速度</td></tr>
+    <tr><td>触及簧片</td><td>金属轻触"叮"</td><td>短促高频</td></tr>
+    <tr><td>完美夹住</td><td>沉稳"咔"（咬合）</td><td>中频，厚实</td></tr>
+    <tr><td>夹偏</td><td>干涩摩擦声</td><td>带刺耳泛音</td></tr>
+    <tr><td>阶段二正常推进</td><td>持续细微滑动声</td><td>低频底噪</td></tr>
+    <tr><td>快要压平（张力）</td><td>低频嗡鸣渐升</td><td>弦乐般的张力</td></tr>
+    <tr><td><strong>阻力抗拒触发</strong></td><td><strong>尖锐刮擦"嘎——！"</strong></td><td><strong>高频短促冲击</strong></td></tr>
+    <tr><td><strong>危机持续</strong></td><td><strong>嘎吱声音高上升</strong></td><td><strong>威胁感线性增强</strong></td></tr>
+    <tr><td>倒车</td><td>嘎吱声音高下降</td><td>释放感</td></tr>
+    <tr><td>危机解除</td><td>沉闷"咚"（弹回）</td><td>低频短响</td></tr>
+    <tr><td>镊子断裂</td><td>清脆"嘣"+余震颤音</td><td>高频+弹响+衰减</td></tr>
+    <tr><td>最后一个镊子断裂</td><td>断裂声+低频"嗡——"</td><td>附加绝望感</td></tr>
+    <tr><td>开锁成功</td><td>咔哒→弓弦弹直→完成和弦</td><td>三阶段递进</td></tr>
+  </tbody>
+</table>
+
+<h3>10.9 HUD 设计</h3>
+
+<table>
+  <thead><tr><th>元素</th><th>设计</th></tr></thead>
+  <tbody>
+    <tr><td>锁具信息</td><td>极简——仅显示锁的难度等级，不显示内部参数</td></tr>
+    <tr><td>镊子剩余数量</td><td>角落小图标（如3把镊子叠放，断一把暗一把）</td></tr>
+    <tr><td>开锁技能等级</td><td>不在此画面显示</td></tr>
+    <tr><td>经验值变化</td><td>仅开锁成功后短暂浮动显示</td></tr>
+  </tbody>
+</table>
+
+<!-- ============================ 十一、关联系统 ============================ -->
+<h2>十一、关联系统引用</h2>
+
+<table>
+  <thead><tr><th>关联系统</th><th>方向</th><th>具体影响</th></tr></thead>
+  <tbody>
+    <tr><td>角色技能（开锁）</td><td>参数流入</td><td>技能等级 → 容错窗口扩大 + 阻力抗拒概率折减（见第八节）</td></tr>
+    <tr><td>包裹/背包</td><td>结果流出</td><td>开锁成功后锁内物品进入包裹；镊子为消耗品，占用背包格子</td></tr>
+    <tr><td>刑侦/治安</td><td>结果流出</td><td>非法开锁触发犯罪感知（Sensor 接入），影响声望与通缉</td></tr>
+    <tr><td>任务系统</td><td>参数流入+结果流出</td><td>任务指定目标锁的难度等级与失败条件；开锁结果推进任务</td></tr>
+    <tr><td>角色天赋（待施工）</td><td>可选参数流入</td><td>特定天赋可能影响频谱线可读性或镊子耐久度（见 8.5 节方案 B）</td></tr>
+    <tr><td>音频</td><td>结果流出</td><td>所有频谱线状态变化驱动对应的音效事件（见 10.8 节）</td></tr>
+  </tbody>
+</table>
+
+<!-- ============================ 十二、待施工/待讨论 ============================ -->
+<h2>十二、待施工 / 待讨论</h2>
+
+<ul>
+  <li><strong>待施工</strong>：不同锁具造型的视觉差异（广锁 vs 狗形锁 vs 鱼形锁的外轮廓）</li>
+  <li><strong>待施工</strong>：手柄适配方案（左摇杆控位置 + 扳机键夹紧 + 右摇杆推进）</li>
+  <li><strong>待讨论</strong>：角色技能树（是否可以点天赋降低阻力抗拒概率 / 增加频谱线可读性等）</li>
+  <li><strong>待讨论</strong>：多人/联机场景（一人夹一人推？）</li>
+</ul>
+
+</div><!-- /.container -->
+
+<!-- ============================ SCRIPTS ============================ -->
+<script>
+// ==================== DEMO 1: Lock Structure ====================
+(function(){
+  const canvas = document.getElementById('lockStructure');
+  if(!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+
+    // Lock body
+    const lx = 120, ly = 60, lw = 460, lh = 200;
+    ctx.strokeStyle = '#c9a96e';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(lx, ly, lw, lh);
+
+    // Keyhole
+    const kx = lx - 20, ky = ly + 70, kw = 22, kh = 50;
+    ctx.fillStyle = '#0a0a0f';
+    ctx.fillRect(kx, ky, kw, kh);
+    ctx.strokeStyle = '#c9a96e';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(kx, ky, kw, kh);
+
+    // Spring plates (簧片)
+    ctx.strokeStyle = '#888';
+    ctx.lineWidth = 4;
+    // Spring A
+    ctx.beginPath();
+    ctx.moveTo(lx + 80, ly + 40);
+    ctx.lineTo(lx + 180, ly + 160);
+    ctx.stroke();
+    // Spring B
+    ctx.beginPath();
+    ctx.moveTo(lx + 280, ly + 40);
+    ctx.lineTo(lx + 380, ly + 160);
+    ctx.stroke();
+
+    // Bolt (锁栓)
+    ctx.strokeStyle = '#aaa';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(lx, ly + 130);
+    ctx.lineTo(lx + lw + 20, ly + 130);
+    ctx.stroke();
+    ctx.fillStyle = '#aaa';
+    ctx.font = '13px ' + getComputedStyle(document.body).fontFamily;
+    ctx.fillText('锁栓 →', lx + lw + 24, ly + 134);
+
+    // Reasonable space (合理空间)
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = '#5fa878';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(lx + 130, ly + 160, 28, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(lx + 330, ly + 160, 28, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#5fa878';
+    ctx.font = '12px ' + getComputedStyle(document.body).fontFamily;
+    ctx.fillText('合理空间', lx + 105, ly + 205);
+
+    // Labels
+    ctx.fillStyle = '#8b8b96';
+    ctx.font = '13px ' + getComputedStyle(document.body).fontFamily;
+    ctx.fillText('簧片A', lx + 85, ly + 35);
+    ctx.fillText('簧片B', lx + 285, ly + 35);
+    ctx.fillText('锁体壳（内部不可见）', lx + 150, ly + 25);
+    ctx.fillText('钥匙孔', kx - 10, ky - 10);
+
+    // Tweezers illustration
+    const tx = lx + 30, ty = ky + 15;
+    ctx.strokeStyle = '#d4d4d8';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(tx, ty);
+    ctx.lineTo(tx + 90, ty);
+    ctx.lineTo(tx + 90, ty + 18);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(tx + 14, ty);
+    ctx.lineTo(tx + 104, ty);
+    ctx.lineTo(tx + 104, ty - 18);
+    ctx.stroke();
+    ctx.fillStyle = '#d4d4d8';
+    ctx.font = '12px ' + getComputedStyle(document.body).fontFamily;
+    ctx.fillText('镊子（铁丝）', tx - 10, ty + 35);
+  }
+
+  draw();
+})();
+
+// ==================== DEMO 2: Stage 1 - Finding Spring ====================
+(function(){
+  const canvas = document.getElementById('stage1');
+  if(!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+
+  const lockL = 100, lockT = 40, lockW = 500, lockH = 290;
+  const ARM_LEN = 90;
+  const ARM_GAP = 0.045; // half-gap between arms, in normalized coords
+
+  // State
+  let springX = 0.48, springY = 0.5;
+  let tipX = 0.55, tipY = 0.45;
+  let clamped = false;
+  let successFlash = 0;
+
+  function randomizeSpring() {
+    springX = 0.3 + Math.random() * 0.45;
+    springY = 0.2 + Math.random() * 0.6;
+    clamped = false; successFlash = 0;
+  }
+  randomizeSpring();
+
+  // Distance from one arm to spring (each arm has its own Y position)
+  function armDistToSpring(armIdx) {
+    const armNormY = tipY + (armIdx === 0 ? -ARM_GAP : ARM_GAP);
+    const dx = tipX - springX;
+    const dy = armNormY - springY;
+    return Math.sqrt(dx*dx + dy*dy);
+  }
+
+  // Per-arm closeness (0=far, 1=right on spring)
+  function armCloseness(armIdx) {
+    return Math.max(0, 1 - armDistToSpring(armIdx) / 0.25);
+  }
+
+  function armColor(closeness) {
+    if(closeness < 0.12) return {r:0x4a,g:0x90,b:0xc4};
+    if(closeness < 0.35) return {r:0x6b,g:0xb4,b:0x85};
+    if(closeness < 0.6)  return {r:0xd4,g:0xa8,b:0x43};
+    return {r:0xd4,g:0x78,b:0x3b};
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+
+    // Lock body
+    ctx.fillStyle = '#08080d';
+    ctx.beginPath(); ctx.roundRect(lockL, lockT, lockW, lockH, 12); ctx.fill();
+    ctx.strokeStyle = '#c9a96e'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.roundRect(lockL, lockT, lockW, lockH, 12); ctx.stroke();
+    ctx.fillStyle = '#6b6b76'; ctx.font = '12px ' + getComputedStyle(document.body).fontFamily;
+    ctx.fillText('锁孔截面 — 内部完全不可见', lockL + 140, lockT - 12);
+
+    // Spring ghost
+    const spx = lockL + springX * lockW;
+    const spy = lockT + springY * lockH;
+    ctx.fillStyle = 'rgba(255,255,255,0.05)';
+    ctx.fillRect(spx - 35, spy - 4, 70, 8);
+    ctx.fillStyle = 'rgba(255,255,255,0.10)';
+    ctx.font = '10px ' + getComputedStyle(document.body).fontFamily;
+    ctx.textAlign = 'center'; ctx.fillText('簧片（不可见）', spx, spy - 12); ctx.textAlign = 'start';
+
+    // Tip pixel position
+    const tpx = lockL + tipX * lockW;
+    const tpy = lockT + tipY * lockH;
+    const time = Date.now() / 1000;
+
+    // Per-arm closeness values
+    const c0 = armCloseness(0); // 左臂 (upper)
+    const c1 = armCloseness(1); // 右臂 (lower)
+    const avgCloseness = (c0 + c1) / 2;
+    const offCenter = Math.abs(c0 - c1); // asymmetry between arms
+
+    // Clamp quality: how centered the tip is on the spring (both arms equally close)
+    const clampQuality = clamped ? Math.max(0, 1 - offCenter / 0.5) : 0;
+
+    function drawArm(armIdx, ySign) {
+      const yOff = ySign * 8; // pixel gap
+      const startX = tpx - ARM_LEN;
+      const startY = tpy + yOff;
+      const endX = tpx;
+      const endY = tpy + yOff;
+
+      // Each arm uses its OWN closeness
+      const cl = armIdx === 0 ? c0 : c1;
+      const amplitude = (clamped || cl >= 0.9) ? 2 : 2 + 17 * (1 - cl / 0.9);
+
+      // Color: green if clamped & balanced, red if clamped & off-center on this side, else gradient by closeness
+      let col;
+      if(clamped && clampQuality > 0.75) {
+        col = {r:0x5f,g:0xa8,b:0x78}; // both good → green
+      } else if(clamped && offCenter > 0.12 && cl < avgCloseness) {
+        col = {r:0xe0,g:0x55,b:0x55}; // this arm is farther → red (夹偏)
+      } else if(clamped) {
+        col = {r:0xd4,g:0xa8,b:0x43}; // clamped but this arm is ok → yellow
+      } else {
+        col = armColor(cl);
+      }
+
+      const steps = 80;
+
+      // Glow
+      ctx.strokeStyle = `rgba(${col.r},${col.g},${col.b},0.2)`;
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      for(let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const bx = startX + (endX - startX) * t;
+        const by = startY + (endY - startY) * t;
+        const ampEnv = Math.sin(t * Math.PI) * amplitude;
+        const wave = Math.sin(t * 16 + time * 4.5 + armIdx * 3) * ampEnv
+                   + Math.sin(t * 10 + time * 6.5) * ampEnv * 0.3;
+        if(i === 0) ctx.moveTo(bx, by + wave); else ctx.lineTo(bx, by + wave);
+      }
+      ctx.stroke();
+
+      // Core
+      ctx.strokeStyle = `rgb(${col.r},${col.g},${col.b})`;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      for(let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const bx = startX + (endX - startX) * t;
+        const by = startY + (endY - startY) * t;
+        const ampEnv = Math.sin(t * Math.PI) * amplitude;
+        const wave = Math.sin(t * 16 + time * 4.5 + armIdx * 3) * ampEnv
+                   + Math.sin(t * 10 + time * 6.5) * ampEnv * 0.3;
+        if(i === 0) ctx.moveTo(bx, by + wave); else ctx.lineTo(bx, by + wave);
+      }
+      ctx.stroke();
+    }
+
+    drawArm(0, -1);
+    drawArm(1, +1);
+
+    // Labels
+    ctx.fillStyle = '#6b6b76'; ctx.font = '11px ' + getComputedStyle(document.body).fontFamily;
+    ctx.fillText('左臂', tpx - ARM_LEN - 38, tpy - 8);
+    ctx.fillText('右臂', tpx - ARM_LEN - 38, tpy + 18);
+
+    // Tip dot
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(tpx, tpy, 3, 0, Math.PI*2); ctx.fill();
+    const tg = ctx.createRadialGradient(tpx, tpy, 0, tpx, tpy, 7);
+    const tc = clamped ? (clampQuality > 0.75 ? '#5fa878' : '#e05555') : '#ccc';
+    tg.addColorStop(0, tc); tg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = tg;
+    ctx.beginPath(); ctx.arc(tpx, tpy, 7, 0, Math.PI*2); ctx.fill();
+
+    // Clamp feedback
+    if(clamped && clampQuality > 0.75) {
+      successFlash = Math.min(1, successFlash + 0.03);
+      ctx.strokeStyle = `rgba(95,168,120,${successFlash * 0.8})`; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.roundRect(lockL-4, lockT-4, lockW+8, lockH+8, 16); ctx.stroke();
+      ctx.fillStyle = `rgba(255,255,255,${successFlash})`;
+      ctx.font = 'bold 17px ' + getComputedStyle(document.body).fontFamily; ctx.textAlign = 'center';
+      ctx.fillText('✓ 夹住了！进入阶段二', W/2, lockT + lockH + 42); ctx.textAlign = 'start';
+    } else if(clamped && clampQuality < 0.75) {
+      ctx.strokeStyle = 'rgba(224,85,85,0.5)'; ctx.lineWidth = 3; ctx.setLineDash([6,4]);
+      ctx.beginPath(); ctx.roundRect(lockL-4, lockT-4, lockW+8, lockH+8, 16); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#e05555'; ctx.font = 'bold 14px ' + getComputedStyle(document.body).fontFamily; ctx.textAlign = 'center';
+      ctx.fillText('⚠ 夹偏了！两臂受力不均 — 观察哪条臂颜色偏红', W/2, lockT + lockH + 42); ctx.textAlign = 'start';
+    }
+
+    // Hint
+    ctx.fillStyle = '#6b6b76'; ctx.font = '12px ' + getComputedStyle(document.body).fontFamily; ctx.textAlign = 'center';
+    if(clamped) {
+      ctx.fillText(clampQuality > 0.75 ? '夹紧成功！阶段一完成' : '夹偏了 — 松开 A 键重新调整', W/2, lockT + lockH + 68);
+    } else if(avgCloseness > 0.7) {
+      ctx.fillText('非常接近！两臂颜色一致再按 A 键夹紧', W/2, lockT + lockH + 68);
+    } else if(avgCloseness > 0.4) {
+      ctx.fillText('接近簧片…观察两臂颜色是否一致', W/2, lockT + lockH + 68);
+    } else {
+      ctx.fillText('移动鼠标 — 两臂波动越大/越蓝 = 离簧片越远', W/2, lockT + lockH + 68);
+    }
+    ctx.textAlign = 'start';
+
+    requestAnimationFrame(draw);
+  }
+
+  canvas.addEventListener('mousemove', e => {
+    const r = canvas.getBoundingClientRect();
+    const sx = W / r.width, sy = H / r.height;
+    const mx = (e.clientX - r.left) * sx, my = (e.clientY - r.top) * sy;
+    tipX = Math.max(ARM_LEN/lockW + 0.02, Math.min(0.98, (mx - lockL) / lockW));
+    tipY = Math.max(0.05, Math.min(0.95, (my - lockT) / lockH));
+  });
+
+  window.addEventListener('keydown', e => {
+    if(e.key === 'a' || e.key === 'A' || e.key === ' ') {
+      e.preventDefault();
+      if(armCloseness(0) > 0.45 && armCloseness(1) > 0.45) {
+        clamped = true;
+      }
+    }
+    if(e.key === 'r' || e.key === 'R') randomizeSpring();
+  });
+
+  canvas.addEventListener('click', () => {
+    if(armCloseness(0) > 0.45 && armCloseness(1) > 0.45) {
+      clamped = true;
+    }
+  });
+
+  window.resetStage1 = function() { randomizeSpring(); };
+  requestAnimationFrame(draw);
+})();
+
+// ==================== DEMO 3: Stage 2 - Push & Resistance ====================
+(function(){
+  const canvas = document.getElementById('stage2');
+  if(!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+
+  // State
+  let progress = 0;          // 0-100 push progress
+  let tension = 0;           // 0-1 current tension of镊子
+  let resistanceActive = false;
+  let resistanceIntensity = 0;
+  let snapped = false;
+  let succeeded = false;
+  let dragging = false;
+  let dragStartX = 0;
+  let dragAccum = 0;         // accumulated drag distance
+  let pushSpeed = 0;
+  const MAX_TENSION = 1.0;
+  const TENSION_THRESHOLD = 0.85; // snap threshold
+
+  function reset() {
+    progress = 0;
+    tension = 0;
+    resistanceActive = false;
+    resistanceIntensity = 0;
+    snapped = false;
+    succeeded = false;
+    dragging = false;
+    dragAccum = 0;
+    pushSpeed = 0;
+  }
+
+  function getTensionColor(t) {
+    if(t < 0.2) return {r:0x5b, g:0xa8, b:0x78}; // green
+    if(t < 0.45) return {r:0xd4, g:0xa8, b:0x43}; // yellow
+    if(t < 0.75) return {r:0xd4, g:0x78, b:0x3b}; // orange
+    return {r:0xe0, g:0x55, b:0x55}; // red
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+
+    const marginX = 100;
+    const lineY = H * 0.45;
+    const lineLen = W - marginX * 2;
+    const lineStartX = marginX;
+    const lineEndX = marginX + lineLen;
+
+    // Lock body outline
+    ctx.strokeStyle = '#c9a96e';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(lineStartX - 20, lineY - 80, lineLen + 40, 200, 10);
+    ctx.stroke();
+
+    // Label
+    ctx.fillStyle = '#8b8b96';
+    ctx.font = '12px ' + getComputedStyle(document.body).fontFamily;
+    ctx.fillText('锁身正侧面', lineStartX, lineY - 90);
+
+    // Progress bar (lock body glow)
+    const progressPx = (progress / 100) * lineLen;
+    const progGrad = ctx.createLinearGradient(lineStartX, 0, lineStartX + lineLen, 0);
+    progGrad.addColorStop(0, '#c9a96e');
+    progGrad.addColorStop(1, '#ffd700');
+    ctx.fillStyle = progGrad;
+    ctx.fillRect(lineStartX, lineY + 60, progressPx, 6);
+    ctx.strokeStyle = '#555';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(lineStartX, lineY + 60, lineLen, 6);
+
+    // Progress percentage
+    ctx.fillStyle = '#ddd';
+    ctx.font = 'bold 18px ' + getComputedStyle(document.body).fontFamily;
+    ctx.textAlign = 'center';
+    ctx.fillText(Math.round(progress) + '%', W/2, lineY + 90);
+    ctx.textAlign = 'start';
+
+    // Bow string (spectrum line)
+    const tensionNow = tension;
+    const c = getTensionColor(tensionNow);
+
+    // Draw glow
+    ctx.strokeStyle = `rgba(${c.r},${c.g},${c.b},0.25)`;
+    ctx.lineWidth = 12;
+    ctx.beginPath();
+    const bowHeight = tensionNow * 75 + (resistanceActive ? resistanceIntensity * 40 : 0);
+    const sharpAngle = resistanceActive ? resistanceIntensity * 30 : 0;
+
+    for(let x = 0; x <= lineLen; x += 2) {
+      const px = lineStartX + x;
+      const t = x / lineLen;
+      // Bow shape: parabola with sharp angle when resistance high
+      let y;
+      if(resistanceActive) {
+        // Sharp bend at the push front
+        const resistPoint = 0.7 + (progress / 100) * 0.2;
+        if(t < resistPoint) {
+          y = lineY - bowHeight * (t / resistPoint) * (1 - t/resistPoint) * 4 * (1 - sharpAngle/60);
+        } else {
+          y = lineY - bowHeight * ((1-t)/(1-resistPoint)) * (1-(1-t)/(1-resistPoint)) * 4 + sharpAngle;
+        }
+      } else {
+        y = lineY - bowHeight * t * (1-t) * 4;
+      }
+      // Add jitter
+      if(tensionNow > 0.6 || resistanceActive) {
+        y += (Math.random() - 0.5) * tensionNow * 12 * (resistanceActive ? 2.5 : 1);
+      }
+      if(x === 0) ctx.moveTo(px, y);
+      else ctx.lineTo(px, y);
+    }
+    ctx.stroke();
+
+    // Draw main line
+    ctx.strokeStyle = `rgb(${c.r},${c.g},${c.b})`;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    for(let x = 0; x <= lineLen; x += 2) {
+      const px = lineStartX + x;
+      const t = x / lineLen;
+      let y;
+      if(resistanceActive) {
+        const resistPoint = 0.7 + (progress / 100) * 0.2;
+        if(t < resistPoint) {
+          y = lineY - bowHeight * (t / resistPoint) * (1 - t/resistPoint) * 4 * (1 - sharpAngle/60);
+        } else {
+          y = lineY - bowHeight * ((1-t)/(1-resistPoint)) * (1-(1-t)/(1-resistPoint)) * 4 + sharpAngle;
+        }
+      } else {
+        y = lineY - bowHeight * t * (1-t) * 4;
+      }
+      if(tensionNow > 0.6 || resistanceActive) {
+        y += (Math.random() - 0.5) * tensionNow * 12 * (resistanceActive ? 2.5 : 1);
+      }
+      if(x === 0) ctx.moveTo(px, y);
+      else ctx.lineTo(px, y);
+    }
+    ctx.stroke();
+
+    // Resistance vignette
+    if(resistanceActive) {
+      const vignetteAlpha = resistanceIntensity * 0.35;
+      const vignetteGrad = ctx.createRadialGradient(W/2, H/2, W*0.3, W/2, H/2, W*0.7);
+      vignetteGrad.addColorStop(0, 'rgba(0,0,0,0)');
+      vignetteGrad.addColorStop(1, `rgba(180,30,30,${vignetteAlpha})`);
+      ctx.fillStyle = vignetteGrad;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // Status text
+    let statusText = '';
+    let statusColor = '#ddd';
+    if(succeeded) {
+      statusText = '✨ 开锁成功！锁栓退出';
+      statusColor = '#ffd700';
+    } else if(snapped) {
+      statusText = '💥 镊子断裂！按 R 重试';
+      statusColor = '#e05555';
+    } else if(resistanceActive) {
+      statusText = '⚠ 阻力抗拒！向左拖拽 → 倒车释放！';
+      statusColor = '#e05555';
+    } else if(progress > 90) {
+      statusText = '即将压平……稳住';
+      statusColor = '#d4783b';
+    } else if(tension > 0.5) {
+      statusText = '推进中，保持匀速';
+      statusColor = '#d4a843';
+    } else if(progress > 0) {
+      statusText = '正常推进';
+      statusColor = '#5fa878';
+    } else {
+      statusText = '按住鼠标向右拖拽开始推进';
+      statusColor = '#8b8b96';
+    }
+
+    ctx.fillStyle = statusColor;
+    ctx.font = 'bold 16px ' + getComputedStyle(document.body).fontFamily;
+    ctx.textAlign = 'center';
+    ctx.fillText(statusText, W/2, lineY - 55);
+
+    // Tension gauge
+    const gaugeX = lineEndX + 30;
+    const gaugeY = lineY - 50;
+    const gaugeH = 100;
+    ctx.fillStyle = '#1a1a1e';
+    ctx.fillRect(gaugeX, gaugeY, 16, gaugeH);
+    const gaugeGrad = ctx.createLinearGradient(0, gaugeY + gaugeH, 0, gaugeY);
+    gaugeGrad.addColorStop(0, '#5fa878');
+    gaugeGrad.addColorStop(0.45, '#d4a843');
+    gaugeGrad.addColorStop(0.75, '#d4783b');
+    gaugeGrad.addColorStop(1, '#e05555');
+    ctx.fillStyle = gaugeGrad;
+    ctx.fillRect(gaugeX + 1, gaugeY + gaugeH * (1-tensionNow) + 1, 14, gaugeH * tensionNow - 2);
+    ctx.strokeStyle = '#555';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(gaugeX, gaugeY, 16, gaugeH);
+    ctx.fillStyle = '#8b8b96';
+    ctx.font = '10px ' + getComputedStyle(document.body).fontFamily;
+    ctx.textAlign = 'center';
+    ctx.fillText('受力', gaugeX + 8, gaugeY - 8);
+    ctx.fillText(Math.round(tensionNow * 100) + '%', gaugeX + 8, gaugeY + gaugeH + 16);
+    ctx.textAlign = 'start';
+
+    requestAnimationFrame(draw);
+  }
+
+  // Mouse handlers
+  canvas.addEventListener('mousedown', e => {
+    if(snapped || succeeded) return;
+    dragging = true;
+    dragStartX = e.clientX;
+    dragAccum = 0;
+  });
+
+  window.addEventListener('mousemove', e => {
+    if(!dragging || snapped || succeeded) return;
+    const dx = e.clientX - dragStartX;
+    dragStartX = e.clientX;
+    dragAccum += dx;
+
+    if(dx > 0) {
+      // Pushing right
+      pushSpeed = dx;
+      if(resistanceActive) {
+        // Pushing during resistance = bad
+        tension = Math.min(MAX_TENSION, tension + Math.abs(dx) * 0.008);
+        resistanceIntensity = Math.min(1, resistanceIntensity + Math.abs(dx) * 0.005);
+      } else {
+        // Normal push
+        progress = Math.min(99, progress + Math.abs(dx) * 0.15);
+        tension = Math.min(0.75, progress / 130);
+        // Random resistance check
+        if(progress > 15 && Math.random() < 0.003 * (1 + progress/100)) {
+          resistanceActive = true;
+          resistanceIntensity = 0.3;
+        }
+      }
+    } else if(dx < 0) {
+      // Pulling left (reversing)
+      if(resistanceActive) {
+        tension = Math.max(0, tension - Math.abs(dx) * 0.015);
+        resistanceIntensity = Math.max(0, resistanceIntensity - Math.abs(dx) * 0.012);
+        if(tension < 0.25 && resistanceIntensity < 0.05) {
+          resistanceActive = false;
+          tension = 0.3;
+        }
+      } else {
+        // Pull back when not in resistance
+        progress = Math.max(0, progress - Math.abs(dx) * 0.1);
+        tension = Math.max(0, tension - Math.abs(dx) * 0.005);
+      }
+    }
+  });
+
+  window.addEventListener('mouseup', () => {
+    dragging = false;
+    if(!resistanceActive && !snapped && progress >= 99) {
+      succeeded = true;
+      progress = 100;
+      tension = 0;
+    }
+  });
+
+  window.addEventListener('keydown', e => {
+    if(e.key === 'r' || e.key === 'R') { reset(); }
+  });
+
+  window.resetStage2 = function() { reset(); };
+
+  function update() {
+    if(snapped || succeeded) {
+      requestAnimationFrame(draw);
+      requestAnimationFrame(update);
+      return;
+    }
+
+    // If not dragging and in resistance, tension slowly increases
+    if(!dragging && resistanceActive) {
+      tension = Math.min(MAX_TENSION, tension + 0.0015);
+      resistanceIntensity = Math.min(1, resistanceIntensity + 0.0008);
+    }
+
+    // Check snap
+    if(tension >= TENSION_THRESHOLD && !snapped) {
+      snapped = true;
+    }
+
+    requestAnimationFrame(draw);
+    requestAnimationFrame(update);
+  }
+
+  requestAnimationFrame(draw);
+  requestAnimationFrame(update);
+})();
+</script>
+</body>
+</html>
